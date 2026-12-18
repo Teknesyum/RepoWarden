@@ -326,7 +326,7 @@ static class Gorevler
 
 class Uygulama : ApplicationContext
 {
-    public const string Ad = "RepoWarden", Surum = "1.8.0";
+    public const string Ad = "RepoWarden", Surum = "1.8.1";
     const string RunAnahtar = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string AyarAnahtar = @"Software\" + Ad;
     const string Depo = "https://github.com/Teknesyum/" + Ad;
@@ -443,7 +443,9 @@ class Uygulama : ApplicationContext
         GorevYenile();
     }
 
-    void GorevleriDenetle(bool hepsi)
+    void GorevleriDenetle(bool hepsi) { GorevleriDenetle(hepsi, null); }
+
+    void GorevleriDenetle(bool hepsi, string tek)
     {
         if (gorevKosuyor) return;
         string hataYazi;
@@ -451,6 +453,7 @@ class Uygulama : ApplicationContext
         DateTime simdi = DateTime.Now;
         List<Gorev> sira = liste.Where(g =>
         {
+            if (tek != null) return g.Ad == tek;
             if (hepsi || !gd.SonKosu.ContainsKey(g.Ad)) return true;
             DateTime t;
             return !DateTime.TryParse(gd.SonKosu[g.Ad], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out t) || (simdi - t).TotalMinutes >= g.Dk;
@@ -494,19 +497,23 @@ class Uygulama : ApplicationContext
         GorevYenile();
     }
 
-    void HaberAc(Haber h)
+    ToolStripMenuItem HaberMenusu(Haber h)
     {
-        h.Okundu = true;
-        GorevYenile();
-        string metin = h.Zaman + "\n\n" + (h.Metin ?? "");
-        if (string.IsNullOrEmpty(h.Link)) { MessageBox.Show(metin, h.Baslik, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-        if (MessageBox.Show(metin + "\n\n" + Dil.S("Bağlantı açılsın mı?\n", "Open the link?\n") + h.Link, h.Baslik, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) Git(h.Link);
+        ToolStripMenuItem m = new ToolStripMenuItem((h.Okundu ? "   " : "●  ") + Kisalt(h.Baslik) + "  · " + Saat(h.Zaman)) { ForeColor = h.Okundu ? Tema.TextMuted : Tema.Success };
+        MenuTemasi.Uygula((ToolStripDropDownMenu)m.DropDown);
+        foreach (string satir in (h.Metin ?? "").Replace("\r", "").Split('\n').Where(x => x.Trim().Length > 0).Take(MenuSinir))
+            m.DropDownItems.Add(new ToolStripMenuItem(Kisalt(satir)) { Enabled = false });
+        if (m.DropDownItems.Count > 0) m.DropDownItems.Add(new ToolStripSeparator());
+        if (!string.IsNullOrEmpty(h.Link)) m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Bağlantıyı aç", "Open the link"), null, (s, e) => { h.Okundu = true; GorevYenile(); Git(h.Link); }) { ToolTipText = h.Link });
+        if (!h.Okundu) m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Okundu say", "Mark as read"), null, (s, e) => { h.Okundu = true; GorevYenile(); }));
+        m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Sil", "Delete"), null, (s, e) => { gd.Haberler.Remove(h); GorevYenile(); }));
+        return m;
     }
 
     ToolStripMenuItem GorevMenusu()
     {
         string hataYazi;
-        List<Gorev> liste = goruntu != null ? new List<Gorev> { new Gorev { Ad = "POCO 12.4", Dk = 360 } } : Gorevler.Yukle(out hataYazi);
+        List<Gorev> liste = goruntu != null ? new List<Gorev> { new Gorev { Ad = "POCO 12.4", Dk = 360, Link = "https://example.com", Kontroller = { new Kontrol { Ad = "12.4 zip" }, new Kontrol { Ad = "OTA issue" } } } } : Gorevler.Yukle(out hataYazi);
         int yeni = gd.Haberler.Count(h => !h.Okundu);
         ToolStripMenuItem m = new ToolStripMenuItem(yeni > 0 ? string.Format(Dil.S("Zamanlanmış görevler · {0} yeni", "Scheduled tasks · {0} new"), yeni) : Dil.S("Zamanlanmış görevler", "Scheduled tasks")) { ForeColor = yeni > 0 ? Tema.Success : Tema.TextBody };
         MenuTemasi.Uygula((ToolStripDropDownMenu)m.DropDown);
@@ -515,19 +522,26 @@ class Uygulama : ApplicationContext
             string son = gd.SonKosu.ContainsKey(g.Ad) ? Saat(gd.SonKosu[g.Ad]) : Dil.S("henüz koşmadı", "not run yet");
             string sonuc = gd.SonSonuc.ContainsKey(g.Ad) ? gd.SonSonuc[g.Ad] : "";
             string sure = g.Dk < 60 ? g.Dk + Dil.S(" dk", " min") : (g.Dk / 60) + Dil.S(" sa", " h");
-            string link = g.Link;
-            m.DropDownItems.Add(new ToolStripMenuItem(g.Ad + "  · " + son + " · " + Dil.S("her ", "every ") + sure, null, (s, e) => { if (link != null) Git(link); }) { ToolTipText = sonuc, ForeColor = Tema.Renk1 });
+            string link = g.Link, ad = g.Ad;
+            ToolStripMenuItem gm = new ToolStripMenuItem(g.Ad + "  · " + son + " · " + Dil.S("her ", "every ") + sure) { ForeColor = Tema.Renk1 };
+            MenuTemasi.Uygula((ToolStripDropDownMenu)gm.DropDown);
+            gm.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Şimdi çalıştır", "Run now"), null, (s, e) => GorevleriDenetle(true, ad)) { Enabled = !gorevKosuyor });
+            if (link != null) gm.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Bağlantıyı aç", "Open the link"), null, (s, e) => Git(link)) { ToolTipText = link });
+            gm.DropDownItems.Add(new ToolStripSeparator());
+            foreach (Kontrol k in g.Kontroller)
+            {
+                string a = Gorevler.Anahtar(g, k);
+                gm.DropDownItems.Add(new ToolStripMenuItem(k.Ad + ": " + (gd.Degerler.ContainsKey(a) ? Kisalt(gd.Degerler[a]) : "—")) { Enabled = false });
+            }
+            if (sonuc.StartsWith(Dil.S("hata: ", "error: "))) gm.DropDownItems.Add(new ToolStripMenuItem(Kisalt(sonuc)) { ForeColor = Tema.Warning });
+            m.DropDownItems.Add(gm);
         }
         if (liste.Count == 0) m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Tanımlı görev yok", "No tasks defined")) { Enabled = false });
         if (gd.SonSonuc.ContainsKey("tasks.json")) m.DropDownItems.Add(new ToolStripMenuItem("tasks.json: " + Kisalt(gd.SonSonuc["tasks.json"])) { ForeColor = Tema.Warning });
         if (gd.Haberler.Count > 0)
         {
             m.DropDownItems.Add(new ToolStripSeparator());
-            foreach (Haber h in gd.Haberler.Take(MenuSinir))
-            {
-                Haber hh = h;
-                m.DropDownItems.Add(new ToolStripMenuItem((h.Okundu ? "   " : "●  ") + Kisalt(h.Baslik) + "  · " + Saat(h.Zaman), null, (s, e) => HaberAc(hh)) { ForeColor = h.Okundu ? Tema.TextMuted : Tema.Success, ToolTipText = h.Metin });
-            }
+            foreach (Haber h in gd.Haberler.Take(MenuSinir)) m.DropDownItems.Add(HaberMenusu(h));
         }
         m.DropDownItems.Add(new ToolStripSeparator());
         m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Görevleri şimdi çalıştır", "Run tasks now"), null, (s, e) => GorevleriDenetle(true)) { Enabled = !gorevKosuyor });
@@ -1276,9 +1290,21 @@ class Uygulama : ApplicationContext
             }
             mi.HideDropDown();
         }
-        File.WriteAllText(Path.Combine(goruntu, "durum.txt"), tepsi.Text + Environment.NewLine + string.Join(Environment.NewLine, menu.Items.Cast<ToolStripItem>().Select(o => o is ToolStripSeparator ? "---" : (o is ToolStripMenuItem && ((ToolStripMenuItem)o).Checked ? "[x] " : "") + o.Text).ToArray()), System.Text.Encoding.UTF8);
+        File.WriteAllText(Path.Combine(goruntu, "durum.txt"), tepsi.Text + Environment.NewLine + Agac(menu.Items, ""), System.Text.Encoding.UTF8);
         menu.Close();
         Kapat();
+    }
+
+    static string Agac(ToolStripItemCollection ogeler, string girinti)
+    {
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        foreach (ToolStripItem o in ogeler)
+        {
+            ToolStripMenuItem mi = o as ToolStripMenuItem;
+            sb.Append(girinti).AppendLine(o is ToolStripSeparator ? "---" : (mi != null && mi.Checked ? "[x] " : "") + o.Text);
+            if (mi != null && mi.DropDownItems.Count > 0 && girinti.Length < 4 && mi.Text.Length > 0 && (girinti.Length > 0 || mi.ForeColor == Tema.Success || mi.Text.StartsWith(Dil.S("Zamanlanmış", "Scheduled")))) sb.Append(Agac(mi.DropDownItems, girinti + "  "));
+        }
+        return sb.ToString();
     }
 
     static bool IlkAcilis()
