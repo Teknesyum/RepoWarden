@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) { console.error("Usage: node scripts/pack.mjs <x.y.z>"); process.exit(1); }
-const files = ["repowarden.cmd", "bin", "teknesyum-ui", "rules.json", "rules.generic.json", "prompts", "assets/icon", "LICENSE", "README.md", "README.tr.md"];
+const files = ["repowarden.cmd", "bin", "teknesyum-ui", "rules.json", "rules.generic.json", "tasks.example.json", "prompts", "assets/icon", "LICENSE", "README.md", "README.tr.md"];
 const out = join(root, "dist", `RepoWarden-${version}-win.zip`);
 mkdirSync(dirname(out), { recursive: true });
 rmSync(out, { force: true });

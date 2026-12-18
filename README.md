@@ -86,6 +86,18 @@ A dry run: it prints the report and writes it to `reports/audit-<date>.md`. Add 
 - *Hide the icon when there are no open issues* is off by default. Turned on, the icon shows for three minutes after the app starts, then stays hidden while the count is zero. Start `RepoWarden.exe` again for another three minutes.
 - *Start with Windows* is switched on at first launch and can be unticked. `--owner <name>` watches another account or organisation.
 
+#### Scheduled Tasks
+
+*Scheduled tasks* watches anything you list in `%LOCALAPPDATA%\RepoWarden\tasks.json` (the menu's *Open the task file* starts one from `tasks.example.json`). It uses no tokens: each task runs on its own interval (`everyMinutes`, default 360) and every check is plain infrastructure.
+
+- `url`: the HTTP status code of a page, or with `match` the first regex match in its body.
+- `gh`: the output of a `gh` command, such as a commit SHA or a comment count.
+- `run`: the output of a `cmd.exe` command.
+
+The first run only records the values. Later, a value that differs from the last run, and matches the optional `positive` regex, is a positive change: a notification appears, and a green dot lights the top-left corner of the icon until you open it from the menu. A task with a `claude` prompt hands only those changes to the local Claude Code (read-only tools, Sonnet) and attaches its answer.
+
+Claude Code in a terminal can light the same dot: `RepoWarden.exe --notify "title" "body" [link]`, or a `.json` (`title`, `body`, `link`) or `.txt` (first line is the title) file dropped into `%LOCALAPPDATA%\RepoWarden\inbox`.
+
 Build it from source with `powershell -File build.ps1`; the result is `dist/RepoWarden.exe`.
 
 The same zip carries `repowarden.cmd` for the full audit, which needs Node.js on the PATH. In a terminal, severities are coloured from the Teknesyum theme tokens; set `NO_COLOR` or pipe the output for plain text.

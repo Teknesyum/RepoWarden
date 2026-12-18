@@ -1,0 +1,13 @@
+{
+  "tasks": [
+    {
+      "name": "Example release",
+      "everyMinutes": 360,
+      "link": "https://github.com/cli/cli/releases",
+      "checks": [
+        { "name": "latest tag", "gh": "api repos/cli/cli/releases/latest --jq .tag_name" },
+        { "name": "site", "url": "https://cli.github.com/", "positive": "^200$" }
+      ]
+    }
+  ]
+}

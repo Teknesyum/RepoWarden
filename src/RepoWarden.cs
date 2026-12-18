@@ -120,9 +120,213 @@ static class Gh
     }
 }
 
+class Kontrol
+{
+    public string Ad, Url, Match, Gh, Run, Positive;
+}
+
+class Gorev
+{
+    public string Ad, Link, Claude, Folder;
+    public int Dk;
+    public List<Kontrol> Kontroller = new List<Kontrol>();
+}
+
+class Haber
+{
+    public string Kimlik, Baslik, Metin, Link, Zaman;
+    public bool Okundu;
+}
+
+class GorevDurum
+{
+    public Dictionary<string, string> Degerler = new Dictionary<string, string>();
+    public Dictionary<string, string> SonKosu = new Dictionary<string, string>();
+    public Dictionary<string, string> SonSonuc = new Dictionary<string, string>();
+    public List<Haber> Haberler = new List<Haber>();
+}
+
+class Sonuc
+{
+    public Gorev G;
+    public Dictionary<string, string> Yeni = new Dictionary<string, string>();
+    public List<string> Degisen = new List<string>(), Hatalar = new List<string>();
+    public string Claude;
+}
+
+static class Gorevler
+{
+    public const int HaberSinir = 50, VarsayilanDk = 360;
+    public static readonly string Klasor = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RepoWarden");
+    public static readonly string Dosya = Path.Combine(Klasor, "tasks.json"), DurumDosya = Path.Combine(Klasor, "tasks-state.json"), Kutu = Path.Combine(Klasor, "inbox");
+
+    static System.Web.Script.Serialization.JavaScriptSerializer Js() { return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }; }
+
+    static string Al(Dictionary<string, object> d, string k) { return d != null && d.ContainsKey(k) && d[k] != null ? Convert.ToString(d[k]) : null; }
+
+    public static List<Gorev> Yukle(out string hata)
+    {
+        hata = null;
+        List<Gorev> liste = new List<Gorev>();
+        if (!File.Exists(Dosya)) return liste;
+        try
+        {
+            Dictionary<string, object> kok = Js().DeserializeObject(File.ReadAllText(Dosya)) as Dictionary<string, object>;
+            object[] dizi = kok != null && kok.ContainsKey("tasks") ? kok["tasks"] as object[] : null;
+            if (dizi == null) return liste;
+            foreach (object o in dizi)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                if (d == null || Al(d, "name") == null) continue;
+                int dk;
+                Gorev g = new Gorev { Ad = Al(d, "name"), Link = Al(d, "link"), Claude = Al(d, "claude"), Folder = Al(d, "folder"), Dk = int.TryParse(Al(d, "everyMinutes"), out dk) && dk >= 5 ? dk : VarsayilanDk };
+                object[] k = d.ContainsKey("checks") ? d["checks"] as object[] : null;
+                if (k != null)
+                    foreach (object ko in k)
+                    {
+                        Dictionary<string, object> c = ko as Dictionary<string, object>;
+                        if (c == null) continue;
+                        Kontrol kt = new Kontrol { Ad = Al(c, "name"), Url = Al(c, "url"), Match = Al(c, "match"), Gh = Al(c, "gh"), Run = Al(c, "run"), Positive = Al(c, "positive") };
+                        if (kt.Ad == null) kt.Ad = "check " + (g.Kontroller.Count + 1);
+                        if (kt.Url != null || kt.Gh != null || kt.Run != null) g.Kontroller.Add(kt);
+                    }
+                liste.Add(g);
+            }
+        }
+        catch (Exception e) { hata = e.Message; }
+        return liste;
+    }
+
+    public static GorevDurum DurumOku()
+    {
+        try { if (File.Exists(DurumDosya)) return Js().Deserialize<GorevDurum>(File.ReadAllText(DurumDosya)) ?? new GorevDurum(); }
+        catch { }
+        return new GorevDurum();
+    }
+
+    public static void DurumYaz(GorevDurum d)
+    {
+        try
+        {
+            Directory.CreateDirectory(Klasor);
+            File.WriteAllText(DurumDosya, Js().Serialize(d), new System.Text.UTF8Encoding(false));
+        }
+        catch { }
+    }
+
+    public static string Anahtar(Gorev g, Kontrol k) { return g.Ad + "|" + k.Ad; }
+
+    static string Olc(Kontrol k)
+    {
+        string cikti;
+        if (k.Url != null)
+        {
+            System.Net.HttpWebRequest r = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(k.Url);
+            r.Method = k.Match == null ? "HEAD" : "GET";
+            r.AllowAutoRedirect = true;
+            r.Timeout = 30000;
+            r.UserAgent = "RepoWarden";
+            System.Net.HttpWebResponse y;
+            try { y = (System.Net.HttpWebResponse)r.GetResponse(); }
+            catch (System.Net.WebException e)
+            {
+                y = e.Response as System.Net.HttpWebResponse;
+                if (y == null) throw;
+            }
+            using (y)
+            {
+                if (k.Match == null) return ((int)y.StatusCode).ToString();
+                using (StreamReader sr = new StreamReader(y.GetResponseStream())) cikti = sr.ReadToEnd();
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(cikti, k.Match);
+                return m.Success ? m.Value : "-";
+            }
+        }
+        int kod = k.Gh != null ? Gh.Kos(k.Gh, out cikti) : Surec.Kos("cmd.exe", "/d /c " + k.Run, null, null, 120000, null, out cikti);
+        if (kod != 0) throw new Exception((k.Gh != null ? "gh" : "run") + " exit " + kod);
+        return cikti.Trim();
+    }
+
+    public static Sonuc Kos(Gorev g, Dictionary<string, string> eski, string claudeArg, int claudeSure)
+    {
+        Sonuc s = new Sonuc { G = g };
+        foreach (Kontrol k in g.Kontroller)
+        {
+            string a = Anahtar(g, k), deger;
+            try { deger = Olc(k); }
+            catch (Exception e) { s.Hatalar.Add(k.Ad + ": " + e.Message); continue; }
+            s.Yeni[a] = deger;
+            string onceki;
+            if (!eski.TryGetValue(a, out onceki) || onceki == deger) continue;
+            if (k.Positive != null && !System.Text.RegularExpressions.Regex.IsMatch(deger, k.Positive)) continue;
+            s.Degisen.Add(k.Ad + ": " + Kisa(onceki) + " → " + Kisa(deger));
+        }
+        if (s.Degisen.Count > 0 && g.Claude != null)
+        {
+            string yanit;
+            string istem = g.Claude + "\n\nRepoWarden noticed these changes in the scheduled task \"" + g.Ad + "\":\n" + string.Join("\n", s.Degisen.ToArray()) + "\nAnswer in " + Dil.S("Turkish", "English") + ", plain text, at most 8 lines.";
+            if (Surec.Kos("claude", claudeArg, g.Folder != null && Directory.Exists(g.Folder) ? g.Folder : Klasor, istem, claudeSure, null, out yanit) == 0)
+            {
+                try
+                {
+                    Dictionary<string, object> d = Js().DeserializeObject(yanit) as Dictionary<string, object>;
+                    s.Claude = Al(d, "result");
+                }
+                catch { }
+            }
+        }
+        return s;
+    }
+
+    static string Kisa(string s) { s = s.Replace("\r", " ").Replace("\n", " "); return s.Length <= 80 ? s : s.Substring(0, 79) + "…"; }
+
+    public static List<Haber> KutuTopla()
+    {
+        List<Haber> liste = new List<Haber>();
+        if (!Directory.Exists(Kutu)) return liste;
+        foreach (string f in Directory.GetFiles(Kutu).Where(x => x.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || x.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x))
+        {
+            try
+            {
+                string metin = File.ReadAllText(f);
+                Haber h = new Haber { Kimlik = "inbox:" + Path.GetFileName(f), Zaman = File.GetLastWriteTime(f).ToString("yyyy-MM-dd HH:mm") };
+                if (f.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    Dictionary<string, object> d = Js().DeserializeObject(metin) as Dictionary<string, object>;
+                    h.Baslik = Al(d, "title");
+                    h.Metin = Al(d, "body");
+                    h.Link = Al(d, "link");
+                }
+                else
+                {
+                    string[] s = metin.Replace("\r", "").Split(new[] { '\n' }, 2);
+                    h.Baslik = s[0].Trim();
+                    h.Metin = s.Length > 1 ? s[1].Trim() : "";
+                }
+                if (string.IsNullOrEmpty(h.Baslik)) h.Baslik = "Claude";
+                liste.Add(h);
+                File.Delete(f);
+            }
+            catch (IOException) { }
+            catch { try { File.Delete(f); } catch { } }
+        }
+        return liste;
+    }
+
+    public static void Bildir(string baslik, string metin, string link)
+    {
+        Directory.CreateDirectory(Kutu);
+        string ad = DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6);
+        Dictionary<string, object> d = new Dictionary<string, object> { { "title", baslik }, { "body", metin ?? "" } };
+        if (!string.IsNullOrEmpty(link)) d["link"] = link;
+        string gecici = Path.Combine(Kutu, ad + ".part");
+        File.WriteAllText(gecici, Js().Serialize(d), new System.Text.UTF8Encoding(false));
+        File.Move(gecici, Path.Combine(Kutu, ad + ".json"));
+    }
+}
+
 class Uygulama : ApplicationContext
 {
-    public const string Ad = "RepoWarden", Surum = "1.7.4";
+    public const string Ad = "RepoWarden", Surum = "1.8.0";
     const string RunAnahtar = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string AyarAnahtar = @"Software\" + Ad;
     const string Depo = "https://github.com/Teknesyum/" + Ad;
@@ -133,7 +337,7 @@ class Uygulama : ApplicationContext
     static readonly int[] Adimlar = { 5, 10, 15, 30, 60, 120, 240, 480 };
 
     readonly NotifyIcon tepsi = new NotifyIcon();
-    readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer(), acilis = new System.Windows.Forms.Timer();
+    readonly System.Windows.Forms.Timer saat = new System.Windows.Forms.Timer(), acilis = new System.Windows.Forms.Timer(), gorevSaat = new System.Windows.Forms.Timer();
     readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly SynchronizationContext ui;
     readonly Image temel;
@@ -146,6 +350,9 @@ class Uygulama : ApplicationContext
     string durum = Dil.S("Denetleniyor…", "Checking…"), hesap, balonAdres;
     bool hata, denetliyor, inceliyor, bekleyen, goster = true;
     Icon simge;
+    GorevDurum gd = new GorevDurum();
+    bool gorevKosuyor;
+    FileSystemWatcher izleyici;
 
     public Uygulama(string goruntuKlasor, string sahip, bool incele)
     {
@@ -182,7 +389,175 @@ class Uygulama : ApplicationContext
         saat.Interval = AralikDk() * 60000;
         saat.Tick += (s, e) => Denetle();
         saat.Start();
+        if (goruntu != null) gd.Haberler.Add(new Haber { Kimlik = "ornek", Baslik = Dil.S("Görev: POCO 12.4", "Task: POCO 12.4"), Metin = "12.4 zip: 404 → 200", Zaman = DateTime.Now.ToString("yyyy-MM-dd HH:mm") });
+        else if (!tekSefer) GorevBaslat();
         Denetle();
+    }
+
+    void GorevBaslat()
+    {
+        gd = Gorevler.DurumOku();
+        try
+        {
+            Directory.CreateDirectory(Gorevler.Kutu);
+            izleyici = new FileSystemWatcher(Gorevler.Kutu) { IncludeSubdirectories = false };
+            FileSystemEventHandler h = (s, e) => ui.Post(_ => KutuAl(), null);
+            izleyici.Created += h;
+            izleyici.Renamed += (s, e) => ui.Post(_ => KutuAl(), null);
+            izleyici.EnableRaisingEvents = true;
+        }
+        catch { }
+        gorevSaat.Interval = 60000;
+        gorevSaat.Tick += (s, e) => { KutuAl(); GorevleriDenetle(false); };
+        gorevSaat.Start();
+        KutuAl();
+        GorevleriDenetle(false);
+    }
+
+    bool Yesil() { return gd.Haberler.Any(h => !h.Okundu); }
+
+    void HaberEkle(Haber h)
+    {
+        gd.Haberler.Insert(0, h);
+        if (gd.Haberler.Count > Gorevler.HaberSinir) gd.Haberler.RemoveRange(Gorevler.HaberSinir, gd.Haberler.Count - Gorevler.HaberSinir);
+        balonAdres = h.Link;
+        if (goruntu == null) tepsi.ShowBalloonTip(10000, h.Baslik, string.IsNullOrEmpty(h.Metin) ? " " : Kisalt2(h.Metin, 240), ToolTipIcon.Info);
+    }
+
+    static string Kisalt2(string s, int n) { return s.Length <= n ? s : s.Substring(0, n - 1) + "…"; }
+
+    void GorevYenile()
+    {
+        Gorevler.DurumYaz(gd);
+        if (!gorevKosuyor) tepsi.Visible = tepsi.Visible || Yesil();
+        Ciz(sorunlar.Count, hata);
+        MenuKur();
+        Gorunurluk();
+    }
+
+    void KutuAl()
+    {
+        List<Haber> yeni = Gorevler.KutuTopla();
+        if (yeni.Count == 0) return;
+        foreach (Haber h in yeni) HaberEkle(h);
+        GorevYenile();
+    }
+
+    void GorevleriDenetle(bool hepsi)
+    {
+        if (gorevKosuyor) return;
+        string hataYazi;
+        List<Gorev> liste = Gorevler.Yukle(out hataYazi);
+        DateTime simdi = DateTime.Now;
+        List<Gorev> sira = liste.Where(g =>
+        {
+            if (hepsi || !gd.SonKosu.ContainsKey(g.Ad)) return true;
+            DateTime t;
+            return !DateTime.TryParse(gd.SonKosu[g.Ad], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out t) || (simdi - t).TotalMinutes >= g.Dk;
+        }).ToList();
+        if (hataYazi != null) gd.SonSonuc["tasks.json"] = hataYazi;
+        else gd.SonSonuc.Remove("tasks.json");
+        if (sira.Count == 0) return;
+        gorevKosuyor = true;
+        Dictionary<string, string> eski = new Dictionary<string, string>(gd.Degerler);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            List<Sonuc> sonuclar = new List<Sonuc>();
+            foreach (Gorev g in sira)
+            {
+                try { sonuclar.Add(Gorevler.Kos(g, eski, SorArg, ClaudeSure)); }
+                catch (Exception e) { Sonuc s = new Sonuc { G = g }; s.Hatalar.Add(e.Message); sonuclar.Add(s); }
+            }
+            ui.Post(__ => GorevBitti(sonuclar), null);
+        });
+    }
+
+    void GorevBitti(List<Sonuc> sonuclar)
+    {
+        gorevKosuyor = false;
+        string an = DateTime.Now.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+        foreach (Sonuc s in sonuclar)
+        {
+            foreach (KeyValuePair<string, string> kv in s.Yeni) gd.Degerler[kv.Key] = kv.Value;
+            gd.SonKosu[s.G.Ad] = an;
+            gd.SonSonuc[s.G.Ad] = s.Hatalar.Count > 0 ? Dil.S("hata: ", "error: ") + string.Join("; ", s.Hatalar.ToArray()) : string.Join(" · ", s.G.Kontroller.Where(k => s.Yeni.ContainsKey(Gorevler.Anahtar(s.G, k))).Select(k => k.Ad + " " + Kisalt2(s.Yeni[Gorevler.Anahtar(s.G, k)].Replace("\r", " ").Replace("\n", " "), 24)).ToArray());
+            if (s.Degisen.Count == 0) continue;
+            HaberEkle(new Haber
+            {
+                Kimlik = "task:" + s.G.Ad,
+                Baslik = Dil.S("Görev: ", "Task: ") + s.G.Ad,
+                Metin = string.Join("\n", s.Degisen.ToArray()) + (s.Claude != null ? "\n\nClaude: " + s.Claude.Trim() : ""),
+                Link = s.G.Link,
+                Zaman = DateTime.Now.ToString("yyyy-MM-dd HH:mm")
+            });
+        }
+        GorevYenile();
+    }
+
+    void HaberAc(Haber h)
+    {
+        h.Okundu = true;
+        GorevYenile();
+        string metin = h.Zaman + "\n\n" + (h.Metin ?? "");
+        if (string.IsNullOrEmpty(h.Link)) { MessageBox.Show(metin, h.Baslik, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        if (MessageBox.Show(metin + "\n\n" + Dil.S("Bağlantı açılsın mı?\n", "Open the link?\n") + h.Link, h.Baslik, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) Git(h.Link);
+    }
+
+    ToolStripMenuItem GorevMenusu()
+    {
+        string hataYazi;
+        List<Gorev> liste = goruntu != null ? new List<Gorev> { new Gorev { Ad = "POCO 12.4", Dk = 360 } } : Gorevler.Yukle(out hataYazi);
+        int yeni = gd.Haberler.Count(h => !h.Okundu);
+        ToolStripMenuItem m = new ToolStripMenuItem(yeni > 0 ? string.Format(Dil.S("Zamanlanmış görevler · {0} yeni", "Scheduled tasks · {0} new"), yeni) : Dil.S("Zamanlanmış görevler", "Scheduled tasks")) { ForeColor = yeni > 0 ? Tema.Success : Tema.TextBody };
+        MenuTemasi.Uygula((ToolStripDropDownMenu)m.DropDown);
+        foreach (Gorev g in liste)
+        {
+            string son = gd.SonKosu.ContainsKey(g.Ad) ? Saat(gd.SonKosu[g.Ad]) : Dil.S("henüz koşmadı", "not run yet");
+            string sonuc = gd.SonSonuc.ContainsKey(g.Ad) ? gd.SonSonuc[g.Ad] : "";
+            string sure = g.Dk < 60 ? g.Dk + Dil.S(" dk", " min") : (g.Dk / 60) + Dil.S(" sa", " h");
+            string link = g.Link;
+            m.DropDownItems.Add(new ToolStripMenuItem(g.Ad + "  · " + son + " · " + Dil.S("her ", "every ") + sure, null, (s, e) => { if (link != null) Git(link); }) { ToolTipText = sonuc, ForeColor = Tema.Renk1 });
+        }
+        if (liste.Count == 0) m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Tanımlı görev yok", "No tasks defined")) { Enabled = false });
+        if (gd.SonSonuc.ContainsKey("tasks.json")) m.DropDownItems.Add(new ToolStripMenuItem("tasks.json: " + Kisalt(gd.SonSonuc["tasks.json"])) { ForeColor = Tema.Warning });
+        if (gd.Haberler.Count > 0)
+        {
+            m.DropDownItems.Add(new ToolStripSeparator());
+            foreach (Haber h in gd.Haberler.Take(MenuSinir))
+            {
+                Haber hh = h;
+                m.DropDownItems.Add(new ToolStripMenuItem((h.Okundu ? "   " : "●  ") + Kisalt(h.Baslik) + "  · " + Saat(h.Zaman), null, (s, e) => HaberAc(hh)) { ForeColor = h.Okundu ? Tema.TextMuted : Tema.Success, ToolTipText = h.Metin });
+            }
+        }
+        m.DropDownItems.Add(new ToolStripSeparator());
+        m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Görevleri şimdi çalıştır", "Run tasks now"), null, (s, e) => GorevleriDenetle(true)) { Enabled = !gorevKosuyor });
+        if (yeni > 0) m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Tümünü okundu say", "Mark all as read"), null, (s, e) => { foreach (Haber h in gd.Haberler) h.Okundu = true; GorevYenile(); }));
+        m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Görev dosyasını aç", "Open the task file"), null, (s, e) => GorevDosyasiAc()) { ToolTipText = Gorevler.Dosya });
+        m.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Bildirim kutusunu aç", "Open the notification inbox"), null, (s, e) => { Directory.CreateDirectory(Gorevler.Kutu); Git(Gorevler.Kutu); }) { ToolTipText = Dil.S("Claude buraya dosya bırakır ya da RepoWarden.exe --notify çağırır", "Claude drops a file here or calls RepoWarden.exe --notify") });
+        return m;
+    }
+
+    static string Saat(string t)
+    {
+        DateTime d;
+        if (!DateTime.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out d)) return t;
+        return d.Date == DateTime.Today ? d.ToString("HH:mm") : d.ToString("dd.MM HH:mm");
+    }
+
+    static void GorevDosyasiAc()
+    {
+        try
+        {
+            Directory.CreateDirectory(Gorevler.Klasor);
+            if (!File.Exists(Gorevler.Dosya))
+            {
+                string ornek = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "tasks.example.json");
+                if (File.Exists(ornek)) File.Copy(ornek, Gorevler.Dosya);
+                else File.WriteAllText(Gorevler.Dosya, "{ \"tasks\": [] }\n");
+            }
+            System.Diagnostics.Process.Start("notepad.exe", "\"" + Gorevler.Dosya + "\"");
+        }
+        catch { }
     }
 
     void MenuKur()
@@ -198,6 +573,7 @@ class Uygulama : ApplicationContext
         menu.Items.Add(baslik);
         menu.Items.Add(new ToolStripMenuItem(Dil.S("Issue'ları Claude ile incele", "Review issues with Claude"), null, (s, e) => Incele()) { Enabled = sorunlar.Count > 0 || inceliyor, ToolTipText = Dil.S("Her yeni issue için Claude'u bir kez çalıştırır; gerekeni deponun defterine yazar", "Runs Claude once per new issue and writes what needs doing to the repository's ledger") });
         menu.Items.Add(new ToolStripMenuItem(durum) { Enabled = false });
+        menu.Items.Add(GorevMenusu());
         List<Defter> defterler = DefterTara(ProjeKok());
         int defterde = defterler.Sum(x => x.Say);
         if (defterde > 0)
@@ -762,7 +1138,7 @@ class Uygulama : ApplicationContext
     void Gorunurluk()
     {
         if (goruntu != null || menu.Visible) return;
-        tepsi.Visible = !GizleAcik() || goster || hata || sorunlar.Count > 0;
+        tepsi.Visible = !GizleAcik() || goster || hata || sorunlar.Count > 0 || Yesil();
     }
 
     void Bildir(List<Sorun> liste)
@@ -799,7 +1175,7 @@ class Uygulama : ApplicationContext
 
     void Ciz(int sayi, bool uyari)
     {
-        using (Bitmap b = Resim(SystemInformation.SmallIconSize.Width, sayi, uyari))
+        using (Bitmap b = Resim(SystemInformation.SmallIconSize.Width, sayi, uyari, Yesil()))
         {
             IntPtr h = b.GetHicon();
             Icon eski = simge;
@@ -809,7 +1185,7 @@ class Uygulama : ApplicationContext
         }
     }
 
-    Bitmap Resim(int n, int sayi, bool uyari)
+    Bitmap Resim(int n, int sayi, bool uyari, bool yesil)
     {
         Bitmap b = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (Graphics g = Graphics.FromImage(b))
@@ -822,6 +1198,13 @@ class Uygulama : ApplicationContext
             {
                 ia.SetWrapMode(System.Drawing.Drawing2D.WrapMode.TileFlipXY);
                 g.DrawImage(temel, new Rectangle(0, 0, n, n), 0, 0, temel.Width, temel.Height, GraphicsUnit.Pixel, ia);
+            }
+            if (yesil)
+            {
+                float yd = (float)Math.Round(n * 0.4375f), yk = Math.Max(1f, (float)Math.Round(n / 16f));
+                RectangleF yr = new RectangleF(yk, yk, yd, yd);
+                using (SolidBrush zemin = new SolidBrush(Tema.Surface)) g.FillEllipse(zemin, RectangleF.Inflate(yr, yk, yk));
+                using (SolidBrush dolgu = new SolidBrush(Tema.Success)) g.FillEllipse(dolgu, yr);
             }
             if (sayi <= 0 && !uyari) return b;
             float d = (float)Math.Round(n * 0.625f), k = Math.Max(1f, (float)Math.Round(n / 16f));
@@ -846,10 +1229,12 @@ class Uygulama : ApplicationContext
         Directory.CreateDirectory(goruntu);
         foreach (int n in new[] { 16, 24, 32, 64 })
         {
-            using (Bitmap b = Resim(n, 0, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-temiz.png"));
-            using (Bitmap b = Resim(n, 4, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-4.png"));
-            using (Bitmap b = Resim(n, 12, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-cok.png"));
-            using (Bitmap b = Resim(n, 0, true)) b.Save(Path.Combine(goruntu, "simge-" + n + "-uyari.png"));
+            using (Bitmap b = Resim(n, 0, false, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-temiz.png"));
+            using (Bitmap b = Resim(n, 4, false, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-4.png"));
+            using (Bitmap b = Resim(n, 12, false, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-cok.png"));
+            using (Bitmap b = Resim(n, 0, true, false)) b.Save(Path.Combine(goruntu, "simge-" + n + "-uyari.png"));
+            using (Bitmap b = Resim(n, 0, false, true)) b.Save(Path.Combine(goruntu, "simge-" + n + "-yesil.png"));
+            using (Bitmap b = Resim(n, 4, false, true)) b.Save(Path.Combine(goruntu, "simge-" + n + "-yesil-4.png"));
         }
         Gorus ornek = new Gorus { So = new Sorun { Depo = "RepoWarden", No = 1, Baslik = "", Adres = "" }, Klasor = "", Not = "" };
         using (Izleme i = new Izleme(new[] { string.Format(Dil.S("İnceleme başladı: {0} açık issue", "Review started: {0} open issues"), 2), "", "RepoWarden #1  Show the time of the next check in the tray tooltip", "  " + Dil.S("issue okunuyor", "reading the issue"), "  " + Dil.S("Claude inceliyor", "Claude is reviewing"), "    Read  src\\RepoWarden.cs", "  → " + Dil.S("deftere yazıldı", "written to the ledger") }, new[] { ornek }, (a, b) => { }, (a, b) => { }))
@@ -981,6 +1366,8 @@ class Uygulama : ApplicationContext
     {
         saat.Stop();
         acilis.Stop();
+        gorevSaat.Stop();
+        if (izleyici != null) izleyici.Dispose();
         tepsi.Visible = false;
         tepsi.Dispose();
         ExitThread();
@@ -992,6 +1379,18 @@ class Uygulama : ApplicationContext
     [STAThread]
     static void Main(string[] args)
     {
+        try { System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072; } catch { }
+        int b = Array.IndexOf(args, "--notify");
+        if (b >= 0)
+        {
+            try
+            {
+                Gorevler.Bildir(b + 1 < args.Length ? args[b + 1] : "Claude", b + 2 < args.Length ? args[b + 2] : "", b + 3 < args.Length ? args[b + 3] : null);
+                Environment.ExitCode = 0;
+            }
+            catch { Environment.ExitCode = 1; }
+            return;
+        }
         int g = Array.IndexOf(args, "--goruntu");
         string klasor = g >= 0 && g + 1 < args.Length ? args[g + 1] : null;
         int o = Array.IndexOf(args, "--owner");
@@ -1267,6 +1666,7 @@ static class Tema
     public static readonly Color Renk1 = Palette.Renk1;
     public static readonly Color Renk2 = Palette.Renk2;
     public static readonly Color Warning = Palette.Warning;
+    public static readonly Color Success = Palette.Success;
     public static readonly Color Surface = Palette.Surface;
     public static readonly Color TextBody = Palette.TextBody;
     public static readonly Color TextMuted = Palette.TextMuted;

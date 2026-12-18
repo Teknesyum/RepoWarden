@@ -86,6 +86,18 @@ Teknesyum Base'in başlattığı dosya `RepoWarden.exe`. Bildirim alanında (saa
 - *Açık issue yokken simgeyi gizle* varsayılan olarak kapalıdır. Açılınca simge uygulama başladıktan sonra üç dakika görünür, sonra sayı sıfırken gizli kalır. Üç dakika daha için `RepoWarden.exe` dosyasını yeniden çalıştır.
 - *Windows ile başlat* ilk açılışta işaretlenir, kaldırılabilir. `--owner <ad>` başka bir hesabı ya da kuruluşu izler.
 
+#### Zamanlanmış Görevler
+
+*Zamanlanmış görevler*, `%LOCALAPPDATA%\RepoWarden\tasks.json` dosyasına yazdığın her şeyi izler (menüdeki *Görev dosyasını aç* onu `tasks.example.json` örneğinden başlatır). Token harcamaz: her görev kendi aralığında koşar (`everyMinutes`, varsayılan 360) ve her kontrol düz altyapıdır.
+
+- `url`: sayfanın HTTP durum kodu; `match` verilirse gövdedeki ilk düzenli ifade eşleşmesi.
+- `gh`: bir `gh` komutunun çıktısı, örneğin bir commit SHA'sı ya da yorum sayısı.
+- `run`: bir `cmd.exe` komutunun çıktısı.
+
+İlk koşu yalnız değerleri kaydeder. Sonra bir önceki koşudan farklı olan ve isteğe bağlı `positive` düzenli ifadesine uyan değer olumlu değişikliktir: bildirim çıkar ve simgenin sol üst köşesinde yeşil bir nokta yanar; menüden açınca söner. `claude` istemi olan görev yalnız bu değişiklikleri yereldeki Claude Code'a (yalnız okuma araçları, Sonnet) verir ve yanıtını bildirime ekler.
+
+Terminaldeki Claude Code da aynı noktayı yakabilir: `RepoWarden.exe --notify "başlık" "metin" [bağlantı]`, ya da `%LOCALAPPDATA%\RepoWarden\inbox` klasörüne bırakılan bir `.json` (`title`, `body`, `link`) veya `.txt` (ilk satır başlık) dosyası.
+
 Kaynaktan derlemek için `powershell -File build.ps1`; çıktı `dist/RepoWarden.exe`.
 
 Aynı zip tam denetim için `repowarden.cmd` de taşır; o PATH'te Node.js ister. Terminalde önem dereceleri Teknesyum tema token'larından renklenir; düz metin için `NO_COLOR` ver ya da çıktıyı yönlendir.
