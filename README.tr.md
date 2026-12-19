@@ -88,7 +88,7 @@ Teknesyum Base'in başlattığı dosya `RepoWarden.exe`. Bildirim alanında (saa
 
 #### Zamanlanmış Görevler
 
-*Zamanlanmış görevler*, `%LOCALAPPDATA%\RepoWarden\tasks.json` dosyasına yazdığın her şeyi izler (menüdeki *Görev dosyasını aç* onu `tasks.example.json` örneğinden başlatır). Token harcamaz: her görev kendi aralığında koşar (`everyMinutes`, varsayılan 360) ve her kontrol düz altyapıdır.
+*Zamanlanmış görevler*, `%LOCALAPPDATA%\RepoWarden\tasks.json` dosyasına yazdığın her şeyi izler (menüdeki *Görev dosyasını aç* onu `tasks.example.json` örneğinden başlatır). Token harcamaz: her görev kendi aralığında koşar (`everyMinutes`, varsayılan 360; görevin *Çalışma aralığı* alt menüsünden 1 saatten 1 haftaya değiştirilir, aynı menüde *Şimdi çalıştır* ile son ve sıradaki koşu da durur) ve her kontrol düz altyapıdır.
 
 - `url`: sayfanın HTTP durum kodu; `match` verilirse gövdedeki ilk düzenli ifade eşleşmesi.
 - `gh`: bir `gh` komutunun çıktısı, örneğin bir commit SHA'sı ya da yorum sayısı.

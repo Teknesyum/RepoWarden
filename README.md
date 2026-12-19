@@ -88,7 +88,7 @@ A dry run: it prints the report and writes it to `reports/audit-<date>.md`. Add 
 
 #### Scheduled Tasks
 
-*Scheduled tasks* watches anything you list in `%LOCALAPPDATA%\RepoWarden\tasks.json` (the menu's *Open the task file* starts one from `tasks.example.json`). It uses no tokens: each task runs on its own interval (`everyMinutes`, default 360) and every check is plain infrastructure.
+*Scheduled tasks* watches anything you list in `%LOCALAPPDATA%\RepoWarden\tasks.json` (the menu's *Open the task file* starts one from `tasks.example.json`). It uses no tokens: each task runs on its own interval (`everyMinutes`, default 360, changeable from the task's *Run every* submenu, from 1 hour to 1 week; the same submenu has *Run now* and the last and next run) and every check is plain infrastructure.
 
 - `url`: the HTTP status code of a page, or with `match` the first regex match in its body.
 - `gh`: the output of a `gh` command, such as a commit SHA or a comment count.

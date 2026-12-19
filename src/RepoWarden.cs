@@ -197,6 +197,55 @@ static class Gorevler
         return liste;
     }
 
+    public static readonly int[] Araliklar = { 60, 180, 360, 720, 1440, 2880, 10080 };
+
+    public static string AralikYazi(int dk)
+    {
+        if (dk < 60) return dk + Dil.S(" dk", " min");
+        if (dk < 1440 || dk % 1440 != 0) return (dk / 60) + Dil.S(" sa", " h");
+        return dk == 10080 ? Dil.S("1 hafta", "1 week") : (dk / 1440) + Dil.S(" gün", " d");
+    }
+
+    public static bool AralikYaz(string ad, int dk)
+    {
+        try
+        {
+            System.Web.Script.Serialization.JavaScriptSerializer js = Js();
+            Dictionary<string, object> kok = js.DeserializeObject(File.ReadAllText(Dosya)) as Dictionary<string, object>;
+            object[] dizi = kok != null && kok.ContainsKey("tasks") ? kok["tasks"] as object[] : null;
+            if (dizi == null) return false;
+            bool bulundu = false;
+            foreach (object o in dizi)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                if (d != null && Al(d, "name") == ad) { d["everyMinutes"] = dk; bulundu = true; }
+            }
+            if (!bulundu) return false;
+            File.WriteAllText(Dosya, Girintile(js.Serialize(kok)), new System.Text.UTF8Encoding(false));
+            return true;
+        }
+        catch { return false; }
+    }
+
+    static string Girintile(string json)
+    {
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        int d = 0;
+        bool tirnak = false;
+        for (int i = 0; i < json.Length; i++)
+        {
+            char c = json[i];
+            if (c == '"' && (i == 0 || json[i - 1] != '\\')) tirnak = !tirnak;
+            if (tirnak) { sb.Append(c); continue; }
+            if (c == '{' || c == '[') { sb.Append(c).Append('\n').Append(' ', ++d * 2); }
+            else if (c == '}' || c == ']') { sb.Append('\n').Append(' ', --d * 2).Append(c); }
+            else if (c == ',') { sb.Append(c).Append('\n').Append(' ', d * 2); }
+            else if (c == ':') sb.Append(": ");
+            else sb.Append(c);
+        }
+        return sb.Append('\n').ToString();
+    }
+
     public static GorevDurum DurumOku()
     {
         try { if (File.Exists(DurumDosya)) return Js().Deserialize<GorevDurum>(File.ReadAllText(DurumDosya)) ?? new GorevDurum(); }
@@ -326,7 +375,7 @@ static class Gorevler
 
 class Uygulama : ApplicationContext
 {
-    public const string Ad = "RepoWarden", Surum = "1.8.1";
+    public const string Ad = "RepoWarden", Surum = "1.8.2";
     const string RunAnahtar = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string AyarAnahtar = @"Software\" + Ad;
     const string Depo = "https://github.com/Teknesyum/" + Ad;
@@ -521,12 +570,30 @@ class Uygulama : ApplicationContext
         {
             string son = gd.SonKosu.ContainsKey(g.Ad) ? Saat(gd.SonKosu[g.Ad]) : Dil.S("henüz koşmadı", "not run yet");
             string sonuc = gd.SonSonuc.ContainsKey(g.Ad) ? gd.SonSonuc[g.Ad] : "";
-            string sure = g.Dk < 60 ? g.Dk + Dil.S(" dk", " min") : (g.Dk / 60) + Dil.S(" sa", " h");
+            string sure = Gorevler.AralikYazi(g.Dk);
             string link = g.Link, ad = g.Ad;
             ToolStripMenuItem gm = new ToolStripMenuItem(g.Ad + "  · " + son + " · " + Dil.S("her ", "every ") + sure) { ForeColor = Tema.Renk1 };
             MenuTemasi.Uygula((ToolStripDropDownMenu)gm.DropDown);
             gm.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Şimdi çalıştır", "Run now"), null, (s, e) => GorevleriDenetle(true, ad)) { Enabled = !gorevKosuyor });
             if (link != null) gm.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Bağlantıyı aç", "Open the link"), null, (s, e) => Git(link)) { ToolTipText = link });
+            ToolStripMenuItem am = new ToolStripMenuItem(Dil.S("Çalışma aralığı: ", "Run every: ") + sure);
+            MenuTemasi.Uygula((ToolStripDropDownMenu)am.DropDown);
+            foreach (int dk in Gorevler.Araliklar.Union(new[] { g.Dk }).OrderBy(x => x))
+            {
+                int secim = dk;
+                am.DropDownItems.Add(new ToolStripMenuItem(Gorevler.AralikYazi(dk), null, (s, e) =>
+                {
+                    if (!Gorevler.AralikYaz(ad, secim)) MessageBox.Show(Dil.S("tasks.json yazılamadı.", "Could not write tasks.json."), "RepoWarden", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MenuKur();
+                }) { Checked = dk == g.Dk });
+            }
+            gm.DropDownItems.Add(am);
+            if (gd.SonKosu.ContainsKey(g.Ad))
+            {
+                DateTime t;
+                if (DateTime.TryParse(gd.SonKosu[g.Ad], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out t))
+                    gm.DropDownItems.Add(new ToolStripMenuItem(Dil.S("Son: ", "Last: ") + t.ToString("dd.MM HH:mm") + Dil.S(" · Sıradaki: ", " · Next: ") + t.AddMinutes(g.Dk).ToString("dd.MM HH:mm")) { Enabled = false });
+            }
             gm.DropDownItems.Add(new ToolStripSeparator());
             foreach (Kontrol k in g.Kontroller)
             {
@@ -1302,7 +1369,7 @@ class Uygulama : ApplicationContext
         {
             ToolStripMenuItem mi = o as ToolStripMenuItem;
             sb.Append(girinti).AppendLine(o is ToolStripSeparator ? "---" : (mi != null && mi.Checked ? "[x] " : "") + o.Text);
-            if (mi != null && mi.DropDownItems.Count > 0 && girinti.Length < 4 && mi.Text.Length > 0 && (girinti.Length > 0 || mi.ForeColor == Tema.Success || mi.Text.StartsWith(Dil.S("Zamanlanmış", "Scheduled")))) sb.Append(Agac(mi.DropDownItems, girinti + "  "));
+            if (mi != null && mi.DropDownItems.Count > 0 && girinti.Length < 6 && mi.Text.Length > 0 && (girinti.Length > 0 || mi.ForeColor == Tema.Success || mi.Text.StartsWith(Dil.S("Zamanlanmış", "Scheduled")))) sb.Append(Agac(mi.DropDownItems, girinti + "  "));
         }
         return sb.ToString();
     }
